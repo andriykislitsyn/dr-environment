@@ -97,10 +97,11 @@ flowchart TD
 wolfi_python_dev → base → user → versions → build-deps → kernel
   kernel → cache-<component1>
   kernel → cache-<component2>   (independent, so BuildKit builds them in parallel)
-  offline is FROM kernel + COPY --from=cache-<each component> of its cache dirs
+  merged-caches is FROM scratch + COPY --from=cache-<each component> of its cache dirs
+  offline is FROM kernel + COPY --from=merged-caches of each cache dir, once
 ```
 
-Each cache stage starts `FROM kernel`. Python and hook stages make their uv files world-writable in the RUN that wrote them, so no stage depends on another and there is no separate chmod pass over a merged multi-GB cache. `99-offline` merges the stages' cache dirs with one `COPY --from` per stage and path (COPY into an existing dir merges), then resets `/opt/cache/uv` itself to `0777` when a stage copied it (COPY creates the top-level dir `0755`). npm/go stages do not copy `/opt/cache/uv`; for those application templates `99-offline` runs `chmod -R a+rwX` on the kernel tools cache the image still inherits, so the uid-1000 model can write it.
+Each cache stage starts `FROM kernel`. Python and hook stages make their uv files world-writable in the RUN that wrote them, so no stage depends on another and there is no separate chmod pass over a merged multi-GB cache. `99-offline` gathers the stages' cache dirs in a `FROM scratch` merge stage with one `COPY --from` per stage and path (COPY into an existing dir merges, and the last stage to carry a path wins). The offline stage then copies each dir from the merge stage once, so the kernel's own uv cache lands in the image once and not once per stage. It resets `/opt/cache/uv` itself to `0777` when a stage copied it (COPY creates the top-level dir `0755`). npm/go stages do not copy `/opt/cache/uv`; for those application templates `99-offline` runs `chmod -R a+rwX` on the kernel tools cache the image still inherits, so the uid-1000 model can write it.
 
 Fragments are named `{component.fragment_order:02d}-cache-{name}.fragment` and concatenated in sorted order between `04-kernel` and `99-offline`.
 
@@ -230,7 +231,7 @@ When a component Taskfile defines `environment`, `hooks.py` runs `task environme
 | `DOCKERFILE_FRAGMENT` | Path to append cache stage fragment; pre-filled with `FROM kernel AS cache-<name>` |
 | `COMPONENT_DEST` | `components/<name>/` in docker context |
 
-The hook is responsible for copying files and appending its Dockerfile fragment. The fragment starts as `FROM kernel AS cache-<name>`, so the hook's instructions run in their own stage, in parallel with the others. A hook may add its own `FROM … AS <stage>` lines; the offline stage copies the cache dirs out of the last stage the fragment defines, after `dr environment template` appends a `chmod` of the uv cache to it.
+The hook is responsible for copying files and appending its Dockerfile fragment. The fragment starts as `FROM kernel AS cache-<name>`, so the hook's instructions run in their own stage, in parallel with the others. A hook may add its own `FROM … AS <stage>` lines; the merge stage copies the cache dirs out of the last stage the fragment defines, after `dr environment template` appends a `chmod` of the uv cache to it.
 
 ## Reference implementations
 

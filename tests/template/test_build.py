@@ -31,13 +31,6 @@ from dr_environment.template.validate import ValidationError
 # Every way one instruction can name an earlier stage: `COPY|ADD --from=`, `RUN --mount=,from=`.
 # Unanchored, so a line carrying two mounts has both of its references checked.
 _STAGE_REF = re.compile(r"\bfrom=([A-Za-z0-9_.-]+)", re.I)
-
-
-def _merge_stage(dockerfile: str) -> str:
-    """Return the stage that gathers the cache stages' dirs for the offline stage to copy."""
-    return dockerfile.split("AS merged-caches", 1)[1].split("AS offline", 1)[0]
-
-
 _STAGE_DEF = re.compile(r"^FROM\s+(?:--\S+\s+)*\S+\s+AS\s+(\S+)", re.MULTILINE | re.I)
 # Flags and sources of one COPY. Every argument but the last is a source.
 _COPY = re.compile(r"^COPY\s+((?:--\S+\s+)*)(.+)$", re.MULTILINE)
@@ -58,6 +51,12 @@ OFFLINE_ENV = (
 def _instructions(dockerfile: str) -> str:
     """Drop comment lines, so a setting named in prose cannot satisfy an assertion."""
     return "\n".join(line for line in dockerfile.splitlines() if not line.lstrip().startswith("#"))
+
+
+def _merge_stage(dockerfile: str) -> str:
+    """Return the stage that gathers the cache stages' dirs for the offline stage to copy."""
+    assert "AS merged-caches" in dockerfile, "the Dockerfile has no merged-caches stage"
+    return dockerfile.split("AS merged-caches", 1)[1].split("AS offline", 1)[0]
 
 
 @pytest.fixture
@@ -137,7 +136,7 @@ def test_only_manifest_bearing_components_are_laid_out(context: Path) -> None:
     assert not (context / "components" / "common").exists()
 
 
-def test_component_cache_stages_build_from_kernel_and_the_offline_stage_copies_each(
+def test_component_cache_stages_build_from_kernel_and_reach_the_image_through_the_merge_stage(
     dockerfile: str,
 ) -> None:
     """The stages are independent, so BuildKit warms them in parallel. A stage the merge

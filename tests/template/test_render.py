@@ -167,7 +167,7 @@ def test_render_offline_fragment_copies_caches_from_cache_stage(tmp_path: Path) 
         "COPY --from=merged-caches --chown=notebooks:notebooks /opt/wheelhouse /opt/wheelhouse",
         "COPY --from=merged-caches --chown=notebooks:notebooks /opt/cache/npm /opt/cache/npm",
     ]
-    assert content.index("AS merged-caches") < content.index("AS offline")
+    assert content.index("FROM scratch AS merged-caches") < content.index("FROM kernel AS offline")
     # The cache and venv modes govern whether a deployed model (a different uid) can write to
     # them, so assert them: a wrong mode here breaks every generated image. A Python stage
     # already made nested uv files writable, so only the COPY-reset top-level dir is fixed
@@ -199,6 +199,9 @@ def test_render_offline_fragment_npm_only_makes_kernel_uv_cache_world_writable(
     assert _copy_lines(content, "merged-caches") == [
         "COPY --from=merged-caches --chown=notebooks:notebooks /opt/cache/npm /opt/cache/npm",
     ]
+    assert _copy_lines(content, "cache-") == [
+        "COPY --from=cache-frontend /opt/cache/npm /opt/cache/npm",
+    ]
     assert "RUN chmod -R a+rwX /opt/cache/uv" in content
     assert "RUN chmod 0777 /opt/cache/uv" not in content
 
@@ -208,7 +211,8 @@ def test_render_offline_fragment_copies_each_cache_path_into_the_image_once(
 ) -> None:
     """Every stage starts from the kernel, so each carries the kernel's own uv cache. Copied
     stage by stage, that cache lands in the image once per stage. The merge stage collapses
-    it to one copy per path.
+    it to one copy per path. Its copies keep stage order, so the last stage to carry a path
+    wins.
     """
     docker_context = tmp_path / "ctx"
     (docker_context / "dockerfile.d").mkdir(parents=True)
@@ -217,17 +221,24 @@ def test_render_offline_fragment_copies_each_cache_path_into_the_image_once(
         docker_context,
         cache_stages=[
             CacheStage("cache-agent", ("/opt/cache/uv", "/opt/wheelhouse")),
+            CacheStage("cache-frontend", ("/opt/cache/npm",)),
             CacheStage("cache-core", ("/opt/cache/uv", "/opt/wheelhouse")),
-            CacheStage("cache-docs", ("/opt/cache/uv", "/opt/wheelhouse")),
         ],
     )
 
     content = (docker_context / "dockerfile.d" / "99-offline.fragment").read_text()
+    assert _copy_lines(content, "cache-") == [
+        "COPY --from=cache-agent /opt/cache/uv /opt/cache/uv",
+        "COPY --from=cache-agent /opt/wheelhouse /opt/wheelhouse",
+        "COPY --from=cache-frontend /opt/cache/npm /opt/cache/npm",
+        "COPY --from=cache-core /opt/cache/uv /opt/cache/uv",
+        "COPY --from=cache-core /opt/wheelhouse /opt/wheelhouse",
+    ]
     assert _copy_lines(content, "merged-caches") == [
         "COPY --from=merged-caches --chown=notebooks:notebooks /opt/cache/uv /opt/cache/uv",
         "COPY --from=merged-caches --chown=notebooks:notebooks /opt/wheelhouse /opt/wheelhouse",
+        "COPY --from=merged-caches --chown=notebooks:notebooks /opt/cache/npm /opt/cache/npm",
     ]
-    assert len(_copy_lines(content, "cache-")) == 6
 
 
 def test_render_offline_fragment_without_cache_stages(tmp_path: Path) -> None:
