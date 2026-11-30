@@ -15,11 +15,22 @@ limitations under the License.
 -#}
 # Post-cache runtime and offline notebook environment.
 # Cache stages are throwaway intermediates; only warmed cache dirs are copied into the image.
-# Each cache stage builds FROM kernel on its own, so this merges them: a later COPY into the
-# same dir adds to it. Python/hook stages make their uv files writable by any uid (the
+# Each cache stage builds FROM kernel on its own, so each one also holds the kernel's own uv
+# cache. The merge stage gathers the stages' dirs (a later COPY into the same dir adds to it),
+# and the image copies each dir out of it once, so that shared cache is stored once instead of
+# once per stage. Python/hook stages make their uv files writable by any uid (the
 # deployed model runs as uid 1000 and opens them for writing), and the copies keep those
 # nested modes. NPM/Go-only application templates never copy UV_CACHE; the recursive chmod below covers
 # the kernel tools cache those images still inherit.
+{% if cache_stages %}
+FROM scratch AS merged-caches
+{% for stage in cache_stages %}
+{% for cache_path in stage.paths %}
+COPY --from={{ stage.name }} {{ cache_path }} {{ cache_path }}
+{% endfor %}
+{% endfor %}
+
+{% endif %}
 FROM kernel AS offline
 
 ARG GIT_COMMIT
@@ -30,10 +41,8 @@ LABEL com.datarobot.repo-sha=$GIT_COMMIT
 
 {% if cache_stages %}
 USER root
-{% for stage in cache_stages %}
-{% for cache_path in stage.paths %}
-COPY --from={{ stage.name }} --chown=notebooks:notebooks {{ cache_path }} {{ cache_path }}
-{% endfor %}
+{% for cache_path in cache_paths %}
+COPY --from=merged-caches --chown=notebooks:notebooks {{ cache_path }} {{ cache_path }}
 {% endfor %}
 {% if uv_cache_copied %}
 # Classic `COPY --from` resets the copied top-level dir to 0755 (nested modes are kept), so

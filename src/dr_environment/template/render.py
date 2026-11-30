@@ -163,6 +163,7 @@ def render_offline_fragment(
     template = env.get_template("99-offline.fragment.j2")
     content = template.render(
         cache_stages=cache_stages,
+        cache_paths=list(dict.fromkeys(path for stage in cache_stages for path in stage.paths)),
         uv_cache=UV_CACHE,
         wheelhouse=WHEELHOUSE,
         fips=fips,
