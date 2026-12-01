@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## 0.1.16
 - Copy the component caches into the image through one merge stage. Every cache stage starts from the kernel, so each held the kernel's own uv cache, and the image stored it once per stage. For the agent application template the image shrinks from 7.77 GB to 6.61 GB, and the gzipped image archive from 3.35 GB to 2.88 GB. The cache files are unchanged.
 
+## 0.1.15
+- Install OpenCode 1.19.4 by default, the version the `opencode` plugin requires. With 1.17.11, `dr opencode` tried to download the newer version at start, which fails on an air-gapped install.
+
 ## 0.1.14
 - Add `--fips` to `dr environment template`: build on DataRobot's mirror of Chainguard `python-fips` instead of public Wolfi, so the image passes the FIPS 140-3 self-test. `DR_ENVIRONMENT_FIPS_BASE_IMAGE` (or `--fips-base-image`) points it at another mirror.
 - `--fips` builds `cryptography` and `grpcio` from source against the system OpenSSL, sets `GODEBUG=fips140=on`, adds the FIPS guard from datarobot-user-models and drops OpenSSL's legacy provider.
