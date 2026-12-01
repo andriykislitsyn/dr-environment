@@ -47,7 +47,7 @@ def test_python_cache_fragment_uses_uv_sync(tmp_path: Path) -> None:
     assert stage == CacheStage("cache-agent", ("/opt/cache/uv", "/opt/wheelhouse"))
     content = (docker_context / "dockerfile.d" / "10-cache-agent.fragment").read_text()
     assert content.startswith("FROM kernel AS cache-agent")
-    # This is the dir the offline stage copies out of. Warming any other one ships an empty cache.
+    # This is the dir the merge stage copies out of. Warming any other one ships an empty cache.
     assert "ENV UV_CACHE_DIR=/opt/cache/uv" in content
     assert "COPY --chown=notebooks:notebooks components/agent/" in content
     assert "uv sync" in content

@@ -37,7 +37,7 @@ GO_CACHE_ROOT = "/opt/cache/go"
 # honours find-links, so the offline stage points UV_FIND_LINKS here (see _python_cache_lines).
 WHEELHOUSE = "/opt/wheelhouse"
 
-# Every cache dir the offline runtime image can copy out of a cache stage.
+# Every cache dir the merge stage can copy out of a cache stage.
 CACHE_COPY_PATHS = (
     UV_CACHE,
     NPM_CACHE,
@@ -45,7 +45,7 @@ CACHE_COPY_PATHS = (
     WHEELHOUSE,
 )
 
-#: The cache dirs each ecosystem's stage writes, so the offline stage copies only those.
+#: The cache dirs each ecosystem's stage writes, so the merge stage copies only those.
 #: NPM/Go omit UV_CACHE: they do not fill it. The offline stage still inherits the kernel's
 #: tools cache (versions/build-deps) via `FROM kernel`, and when no stage copies UV_CACHE
 #: it runs the recursive chmod that Python/hook stages otherwise do in-place.
@@ -67,7 +67,7 @@ _STAGE_DEF = re.compile(r"^FROM\s+(?:--\S+\s+)*\S+\s+AS\s+(\S+)\s*$", re.MULTILI
 
 @dataclass(frozen=True)
 class CacheStage:
-    """A cache stage and the cache dirs the offline stage copies out of it."""
+    """A cache stage and the cache dirs the merge stage copies out of it."""
 
     name: str
     paths: tuple[str, ...]
@@ -86,8 +86,8 @@ def write_component_cache_fragment(component: Component, docker_context: Path) -
 
     Every cache stage builds `FROM kernel` rather than from the previous one, so BuildKit
     warms the components in parallel and a change to one component's lockfile rebuilds
-    only that component's stage. The offline stage merges them by copying each stage's
-    cache dirs in turn.
+    only that component's stage. The merge stage in 99-offline copies each stage's cache
+    dirs in turn.
     """
     name = stage_name(component.name)
     lines: list[str] = [f"FROM {PREVIOUS_STAGE} AS {name}"]
