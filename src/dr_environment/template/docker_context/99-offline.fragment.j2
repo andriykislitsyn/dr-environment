@@ -17,8 +17,8 @@ limitations under the License.
 # Cache stages are throwaway intermediates; only warmed cache dirs are copied into the image.
 # Each cache stage builds FROM kernel on its own, so each one also holds the kernel's own uv
 # cache. The merge stage gathers the stages' dirs (a later COPY into the same dir adds to it),
-# and the image copies each dir out of it once, so that shared cache is stored once instead of
-# once per stage. Python/hook stages make their uv files writable by any uid (the
+# and the image copies each dir out of it once, so that shared cache is copied in once instead of
+# once per stage (the kernel's own copy stays in the base layers). Python/hook stages make their uv files writable by any uid (the
 # deployed model runs as uid 1000 and opens them for writing), and the copies keep those
 # nested modes. NPM/Go-only application templates never copy UV_CACHE; the recursive chmod below covers
 # the kernel tools cache those images still inherit.

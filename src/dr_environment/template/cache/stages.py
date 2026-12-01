@@ -37,7 +37,7 @@ GO_CACHE_ROOT = "/opt/cache/go"
 # honours find-links, so the offline stage points UV_FIND_LINKS here (see _python_cache_lines).
 WHEELHOUSE = "/opt/wheelhouse"
 
-# Every cache dir the offline runtime image can copy out of a cache stage.
+# Every cache dir the merge stage can copy out of a cache stage.
 CACHE_COPY_PATHS = (
     UV_CACHE,
     NPM_CACHE,
