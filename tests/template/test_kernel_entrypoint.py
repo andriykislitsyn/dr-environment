@@ -46,7 +46,7 @@ exit 0
 """,
     # `-c` is the worker-count probe. Anything else is the MCP dispatch.
     "python": """#!/bin/sh
-if [ "$1" = "-c" ]; then echo 3; else echo "python $* PYTHONPATH=$PYTHONPATH" >> "$RECORD"; fi
+if [ "$1" = "-c" ]; then echo 3; else echo "HOME=$HOME" >> "$RECORD"; echo "python $* PYTHONPATH=$PYTHONPATH" >> "$RECORD"; fi
 exit 0
 """,
 }
@@ -60,6 +60,7 @@ def _run(
     url_prefix: str = "",
     pythonpath: str = "",
     home: Path | None = None,
+    unset_home: bool = False,
     expect_exit: int = 0,
 ) -> tuple[str, str]:
     code_dir = tmp_path / "code"
@@ -98,9 +99,13 @@ def _run(
     env.pop("PYTHONPATH", None)
     if pythonpath:
         env["PYTHONPATH"] = pythonpath
-    if home is not None:
+    env["TMPDIR"] = str(tmp_path)
+    if unset_home:
+        env.pop("HOME", None)
+    else:
+        home = home or tmp_path / "default-home"
+        home.mkdir(exist_ok=True)
         env["HOME"] = str(home)
-        env["TMPDIR"] = str(tmp_path)
 
     # The script runs by path rather than `sh <script>`, because the image chmods and execs
     # it, so the shebang selects the interpreter in production.
@@ -158,7 +163,10 @@ def test_the_mcp_server_keeps_the_image_pythonpath(tmp_path: Path) -> None:
     assert f"PYTHONPATH={tmp_path / 'code'}:/etc/datarobot-fips" in recorded
 
 
-def test_an_unwritable_home_is_replaced_before_the_agent_starts(tmp_path: Path) -> None:
+@pytest.mark.parametrize("entry", ["workflow", "app"])
+def test_an_unwritable_home_is_replaced_before_the_server_starts(
+    tmp_path: Path, entry: str
+) -> None:
     """A deployed model runs as uid 1000, so the image's HOME is read-only to it, and crewai
     fails creating its storage directory there on import.
     """
@@ -166,10 +174,16 @@ def test_an_unwritable_home_is_replaced_before_the_agent_starts(tmp_path: Path) 
     home.mkdir()
     home.chmod(0o555)
 
-    _, recorded = _run(tmp_path, entry="workflow", offline=True, home=home)
+    _, recorded = _run(tmp_path, entry=entry, offline=True, home=home)
 
     assert f"HOME={tmp_path / 'home'}" in recorded
     assert (tmp_path / "home").is_dir()
+
+
+def test_an_unset_home_is_replaced_before_the_agent_starts(tmp_path: Path) -> None:
+    _, recorded = _run(tmp_path, entry="workflow", offline=True, unset_home=True)
+
+    assert f"HOME={tmp_path / 'home'}" in recorded
 
 
 def test_a_writable_home_is_kept(tmp_path: Path) -> None:

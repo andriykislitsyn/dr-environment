@@ -40,7 +40,7 @@ export UV_CACHE_DIR="${UV_CACHE_DIR:-/tmp/uv-cache}"
 
 # Models run as uid 1000, not notebooks, so the image HOME is read-only for them and crewai
 # fails creating its storage dir on import. Give the process a HOME it owns.
-if [ ! -w "${HOME:-/}" ]; then
+if [ -z "${HOME:-}" ] || [ ! -w "$HOME" ]; then
     export HOME="${TMPDIR:-/tmp}/home"
     mkdir -p "$HOME"
 fi
