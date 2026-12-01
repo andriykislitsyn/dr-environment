@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.1.15
+- Install OpenCode 1.19.4 by default, the version the `opencode` plugin requires. With 1.17.11, `dr opencode` tried to download the newer version at start, which fails on an air-gapped install.
+
 ## 0.1.14
 - Add `--fips` to `dr environment template`: build on DataRobot's mirror of Chainguard `python-fips` instead of public Wolfi, so the image passes the FIPS 140-3 self-test. `DR_ENVIRONMENT_FIPS_BASE_IMAGE` (or `--fips-base-image`) points it at another mirror.
 - `--fips` builds `cryptography` and `grpcio` from source against the system OpenSSL, sets `GODEBUG=fips140=on`, adds the FIPS guard from datarobot-user-models and drops OpenSSL's legacy provider.

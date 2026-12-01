@@ -47,7 +47,9 @@ _DEFAULTS = {
     "git": "2.30.0",
     "task": "3.43.3",
     "pulumi": "3.163.0",
-    "opencode": "1.17.11",
+    # The opencode plugin requires this version. With an older one, `dr opencode` downloads the
+    # required version at start, which fails without network.
+    "opencode": "1.19.4",
     "copier": "9.17.0",
     "datarobot": "3.19.0",
     "pulumi_datarobot": "0.10.43",
