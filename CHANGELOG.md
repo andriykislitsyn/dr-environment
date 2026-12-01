@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Give a deployed model a writable `HOME` when the image's is read-only to it. Models run as uid 1000, and crewai failed on import creating its storage directory under the `notebooks` home.
 - Set `LITELLM_LOCAL_MODEL_COST_MAP=True` in the offline stage, so litellm reads its bundled model cost map on import instead of fetching one from GitHub.
 
+## 0.1.16
+- Copy the component caches into the image through one merge stage. Every cache stage starts from the kernel, so each held the kernel's own uv cache, and the image stored it once per stage. For the agent application template the image shrinks from 7.77 GB to 6.61 GB, and the gzipped image archive from 3.35 GB to 2.88 GB. The cache files are unchanged.
+
 ## 0.1.15
 - Install OpenCode 1.19.4 by default, the version the `opencode` plugin requires. With 1.17.11, `dr opencode` tried to download the newer version at start, which fails on an air-gapped install.
 

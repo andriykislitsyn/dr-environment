@@ -55,6 +55,12 @@ def _instructions(dockerfile: str) -> str:
     return "\n".join(line for line in dockerfile.splitlines() if not line.lstrip().startswith("#"))
 
 
+def _merge_stage(dockerfile: str) -> str:
+    """Return the stage that gathers the cache stages' dirs for the offline stage to copy."""
+    assert "AS merged-caches" in dockerfile, "the Dockerfile has no merged-caches stage"
+    return dockerfile.split("AS merged-caches", 1)[1].split("AS offline", 1)[0]
+
+
 @pytest.fixture
 def context(template: Path, tmp_path: Path) -> Path:
     return build(template, tmp_path / "ctx", tarball=False)
@@ -132,19 +138,22 @@ def test_only_manifest_bearing_components_are_laid_out(context: Path) -> None:
     assert not (context / "components" / "common").exists()
 
 
-def test_component_cache_stages_build_from_kernel_and_the_offline_stage_copies_each(
+def test_component_cache_stages_build_from_kernel_and_reach_the_image_through_the_merge_stage(
     dockerfile: str,
 ) -> None:
-    """The stages are independent, so BuildKit warms them in parallel. A stage the offline
+    """The stages are independent, so BuildKit warms them in parallel. A stage the merge
     stage does not copy drops that component's cache out of the image, which only shows up
     as a missing package at deploy time.
     """
     stages = re.findall(r"^FROM\s+(\S+)\s+AS\s+(cache-\S+)\s*$", dockerfile, re.MULTILINE | re.I)
     assert stages == [("kernel", "cache-agent_app"), ("kernel", "cache-frontend")]
-    # The scan covers only the offline stage, since a legal `--from=` in an earlier fragment
-    # is not this test's business and would be blamed on the offline stage.
-    refs = set(_STAGE_REF.findall(dockerfile.split("AS offline", 1)[1]))
-    assert refs == {"cache-agent_app", "cache-frontend"}
+    # The scan covers only the merge and offline stages, since a legal `--from=` in an earlier
+    # fragment is not this test's business and would be blamed on them.
+    assert set(_STAGE_REF.findall(_merge_stage(dockerfile))) == {
+        "cache-agent_app",
+        "cache-frontend",
+    }
+    assert set(_STAGE_REF.findall(dockerfile.split("AS offline", 1)[1])) == {"merged-caches"}
 
 
 def test_template_versions_file_overrides_the_built_in_defaults(context: Path) -> None:
@@ -249,7 +258,7 @@ def test_build_runs_a_component_environment_hook_and_assembles_its_fragment(
     # or whatever the hook warmed is discarded.
     hook_stage = _STAGE_DEF.findall(dockerfile.split("RUN echo hooked")[0])[-1]
     assert hook_stage == "cache-custom", "the hook's instructions need a stage of their own"
-    refs = set(_STAGE_REF.findall(dockerfile.split("AS offline", 1)[1]))
+    refs = set(_STAGE_REF.findall(_merge_stage(dockerfile)))
     assert hook_stage in refs, (
         f"the hook's instructions landed in {hook_stage}, but the caches are copied out of "
         f"{sorted(refs)}"
