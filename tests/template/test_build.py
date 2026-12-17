@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import tarfile
@@ -216,6 +217,80 @@ def test_every_profile_bakes_the_tiktoken_encodings(
     assert "sha1sum" in offline_stage
     for name in TIKTOKEN_ENCODINGS:
         assert name in offline_stage, f"{name} is not baked into the offline stage"
+
+
+def _tiktoken_bake_script(dockerfile: str, cache_dir: Path) -> str:
+    """Return the offline stage's tiktoken RUN body, aimed at `cache_dir`."""
+    lines = _instructions(dockerfile).splitlines()
+    start = next(
+        i for i, line in enumerate(lines) if line.startswith("RUN mkdir -p /opt/cache/tiktoken")
+    )
+    end = start
+    while lines[end].endswith("\\"):
+        end += 1
+    body = " ".join(line.removesuffix("\\").strip() for line in lines[start : end + 1])
+    return body.removeprefix("RUN ").replace("/opt/cache/tiktoken", str(cache_dir))
+
+
+def _bake_tiktoken(context: Path, tmp_path: Path, failing: str = "") -> tuple[int, list[str]]:
+    """Run the tiktoken RUN body with a stub `curl` and a portable `sha1sum`.
+
+    The stub `curl` writes the URL it was given to the `-o` path and fails for the encoding
+    named in `failing`. Returns the exit code and the file names left in the cache dir.
+    """
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stubs = {
+        "curl": (
+            "#!/bin/sh\n"
+            'if [ -n "$FAIL_ENCODING" ]; then\n'
+            '  case "$2" in *"$FAIL_ENCODING"*) exit 22;; esac\n'
+            "fi\n"
+            'printf \'%s\' "$2" > "$4"\n'
+        ),
+        "sha1sum": (
+            "#!/bin/sh\n"
+            "python3 -c 'import hashlib, sys; "
+            'print(hashlib.sha1(sys.stdin.buffer.read()).hexdigest() + "  -")\'\n'
+        ),
+    }
+    for name, body in stubs.items():
+        (bin_dir / name).write_text(body, encoding="utf-8")
+        (bin_dir / name).chmod(0o755)
+    cache_dir = tmp_path / "tiktoken"
+    script = _tiktoken_bake_script((context / "Dockerfile").read_text(encoding="utf-8"), cache_dir)
+    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "FAIL_ENCODING": failing}
+
+    result = subprocess.run(
+        ["bash", "-o", "pipefail", "-c", script], env=env, capture_output=True, check=False
+    )
+
+    return result.returncode, sorted(path.name for path in cache_dir.iterdir())
+
+
+def test_the_tiktoken_files_are_named_by_the_sha1_of_their_urls(
+    context: Path, tmp_path: Path
+) -> None:
+    """Tiktoken looks each encoding up by these names, taken from its `load.py` cache key."""
+    code, names = _bake_tiktoken(context, tmp_path)
+
+    assert code == 0
+    assert names == [
+        "0ea1e91bbb3a60f729a8dc8f777fd2fc07cd8df4",
+        "9b5ad71b2ce5302211f9c61530b329a4922fc6a4",
+        "ec7223a39ce59f226a68acc30dc1af2788490e15",
+        "fb374d419588a4632f3f557e76b4b70aebbca790",
+    ]
+
+
+@pytest.mark.parametrize("failing", TIKTOKEN_ENCODINGS)
+def test_a_failed_encoding_download_fails_the_build(
+    context: Path, tmp_path: Path, failing: str
+) -> None:
+    """A missing file only shows at runtime, with no network to fetch it from."""
+    code, _ = _bake_tiktoken(context, tmp_path, failing)
+
+    assert code != 0
 
 
 @pytest.mark.parametrize(

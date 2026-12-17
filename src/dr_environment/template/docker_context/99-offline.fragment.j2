@@ -80,7 +80,7 @@ RUN sed -i 's/\r$//' /opt/code/start_server.sh \
 RUN mkdir -p /opt/cache/tiktoken \
     && for name in cl100k_base o200k_base p50k_base r50k_base; do \
         url="https://openaipublic.blob.core.windows.net/encodings/${name}.tiktoken"; \
-        curl -fsSL "$url" -o "/opt/cache/tiktoken/$(printf '%s' "$url" | sha1sum | cut -d' ' -f1)"; \
+        curl -fsSL "$url" -o "/opt/cache/tiktoken/$(printf '%s' "$url" | sha1sum | cut -d' ' -f1)" || exit 1; \
     done
 
 {% if fips -%}

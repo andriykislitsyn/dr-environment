@@ -154,7 +154,7 @@ GOPROXY=off
 
 Caches live at `/opt/cache/uv`, `/opt/cache/npm`, `/opt/cache/go/`. `setup-caches.sh` re-exports these for login shells; `NOTEBOOKS_AIR_GAP=1` applies the same offline overrides.
 
-`TIKTOKEN_CACHE_DIR=/opt/cache/tiktoken` holds four encodings, downloaded at build time under the SHA-1 of each encoding's URL, the name tiktoken looks up. Add a name to the loop in `99-offline` when a component needs another encoding.
+`TIKTOKEN_CACHE_DIR=/opt/cache/tiktoken` holds four encodings, downloaded at build time under the SHA-1 of each encoding's URL, the name tiktoken looks up. Add a name to the loop in `99-offline` when a component needs another encoding. Under `--fips`, tiktoken's own SHA-1 call for that name fails on the image's OpenSSL config, so the files load only once the caller passes `usedforsecurity=False` for it.
 
 `/opt/code/start_server.sh` picks the entry point from the uploaded files: `workflow.yaml` (agent), `custom.py` (DRUM custom model), then `app/` (MCP server).
 

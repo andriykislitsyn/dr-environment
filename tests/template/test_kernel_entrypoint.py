@@ -75,9 +75,9 @@ def _run(  # noqa: PLR0913 - one keyword per environment knob the entrypoint rea
     script.chmod(0o755)
     if entry in ("workflow", "workflow+custom"):
         (code_dir / "workflow.yaml").write_text("workflow: {}\n", encoding="utf-8")
-    elif entry == "app":
+    elif entry in ("app", "app+custom"):
         (code_dir / "app").mkdir()
-    if entry in ("custom", "workflow+custom"):
+    if entry in ("custom", "workflow+custom", "app+custom"):
         (code_dir / "custom.py").write_text("", encoding="utf-8")
 
     bin_dir = tmp_path / "bin"
@@ -181,6 +181,14 @@ def test_a_workflow_yaml_wins_over_a_custom_py(tmp_path: Path) -> None:
 
     assert "nat dragent serve" in recorded
     assert "drum server" not in recorded
+
+
+def test_a_custom_py_wins_over_an_app_directory(tmp_path: Path) -> None:
+    """A DRUM custom model may carry an `app/` package of helpers beside its `custom.py`."""
+    _, recorded = _run(tmp_path, entry="app+custom", offline=True)
+
+    assert "drum server" in recorded
+    assert "python -m app.main" not in recorded
 
 
 def test_the_mcp_server_keeps_the_image_pythonpath(tmp_path: Path) -> None:
