@@ -50,7 +50,12 @@ OFFLINE_ENV = (
     "GOPROXY=off",
     # litellm fetches its model cost map from GitHub on import, which fails with no network.
     "LITELLM_LOCAL_MODEL_COST_MAP=True",
+    # tiktoken downloads an encoding on first use unless its file is in this directory.
+    "TIKTOKEN_CACHE_DIR=/opt/cache/tiktoken",
 )
+
+# Encodings that litellm and langchain-openai load for the OpenAI model families.
+TIKTOKEN_ENCODINGS = ("cl100k_base", "o200k_base", "p50k_base", "r50k_base")
 
 
 def _instructions(dockerfile: str) -> str:
@@ -195,6 +200,41 @@ def test_profile_installs_only_its_tools(
     installed = {tool for tool, marker in TOOL_INSTALLS.items() if marker in dockerfile}
 
     assert installed == tools
+
+
+@pytest.mark.parametrize("profile", list(Profile))
+def test_every_profile_bakes_the_tiktoken_encodings(
+    template: Path, tmp_path: Path, profile: Profile
+) -> None:
+    """Tiktoken names each cache file with the SHA-1 of the encoding's URL, so the image
+    computes the same name, and the files have to exist before the offline stage's user runs.
+    """
+    context = build(template, tmp_path / "ctx", tarball=False, profile=profile)
+    dockerfile = _instructions((context / "Dockerfile").read_text(encoding="utf-8"))
+    offline_stage = dockerfile.split("AS offline", 1)[1]
+
+    assert "sha1sum" in offline_stage
+    for name in TIKTOKEN_ENCODINGS:
+        assert name in offline_stage, f"{name} is not baked into the offline stage"
+
+
+@pytest.mark.parametrize(
+    ("profile", "pinned"),
+    [(Profile.FULL, True), (Profile.DEV, True), (Profile.RUNTIME, False)],
+)
+def test_pulumi_profiles_pin_the_plugin_version_the_deploy_task_asks_for(
+    template: Path, tmp_path: Path, profile: Profile, pinned: bool
+) -> None:
+    """The template's Taskfile installs the plugin version it finds in this variable and falls
+    back to a default of its own, which fetches a release from GitHub when the image has not
+    baked that version.
+    """
+    context = build(template, tmp_path / "ctx", tarball=False, profile=profile)
+    dockerfile = _instructions((context / "Dockerfile").read_text(encoding="utf-8"))
+
+    assert (
+        'ENV PULUMI_DATAROBOT_PLUGIN_VERSION="$PULUMI_DATAROBOT_VERSION"' in dockerfile
+    ) is pinned
 
 
 @pytest.mark.parametrize("profile", list(Profile))
