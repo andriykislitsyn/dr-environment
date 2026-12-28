@@ -75,12 +75,21 @@ RUN sed -i 's/\r$//' /opt/code/start_server.sh \
 
 # tiktoken downloads an encoding on first use, which fails with no network. Bake the encodings
 # that litellm and langchain-openai load, under the file names tiktoken looks up (the SHA-1 of
-# each encoding's URL), and point tiktoken at them with TIKTOKEN_CACHE_DIR below. tiktoken checks
-# each file's SHA-256 when it loads it.
+# each encoding's URL), and point tiktoken at them with TIKTOKEN_CACHE_DIR below. Each download is
+# checked against the SHA-256 tiktoken expects (tiktoken_ext/openai_public.py): a wrong file would
+# otherwise show only at runtime, with no network to fetch it again.
 RUN mkdir -p /opt/cache/tiktoken \
-    && for name in cl100k_base o200k_base p50k_base r50k_base; do \
-        url="https://openaipublic.blob.core.windows.net/encodings/${name}.tiktoken"; \
-        curl -fsSL "$url" -o "/opt/cache/tiktoken/$(printf '%s' "$url" | sha1sum | cut -d' ' -f1)" || exit 1; \
+    && for encoding in \
+        cl100k_base:223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7 \
+        o200k_base:446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d \
+        p50k_base:94b5ca7dff4d00767bc256fdd1b27e5b17361d7b8a5f968547f9f23eb70d2069 \
+        r50k_base:306cd27f03c1a714eca7108e03d66b7dc042abe8c258b44c199a7ed9838dd930 \
+    ; do \
+        url="https://openaipublic.blob.core.windows.net/encodings/${encoding%:*}.tiktoken"; \
+        file="/opt/cache/tiktoken/$(printf '%s' "$url" | sha1sum | cut -d' ' -f1)"; \
+        curl -fsSL "$url" -o "$file" \
+            && echo "${encoding#*:}  $file" | sha256sum -c - \
+            || exit 1; \
     done
 
 {% if fips -%}

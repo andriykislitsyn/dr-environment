@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
@@ -56,7 +57,14 @@ OFFLINE_ENV = (
 )
 
 # Encodings that litellm and langchain-openai load for the OpenAI model families.
-TIKTOKEN_ENCODINGS = ("cl100k_base", "o200k_base", "p50k_base", "r50k_base")
+# The SHA-256 of each file, from tiktoken's `tiktoken_ext/openai_public.py`.
+TIKTOKEN_HASHES = {
+    "cl100k_base": "223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7",
+    "o200k_base": "446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d",
+    "p50k_base": "94b5ca7dff4d00767bc256fdd1b27e5b17361d7b8a5f968547f9f23eb70d2069",
+    "r50k_base": "306cd27f03c1a714eca7108e03d66b7dc042abe8c258b44c199a7ed9838dd930",
+}
+TIKTOKEN_ENCODINGS = tuple(TIKTOKEN_HASHES)
 
 
 def _instructions(dockerfile: str) -> str:
@@ -232,11 +240,14 @@ def _tiktoken_bake_script(dockerfile: str, cache_dir: Path) -> str:
     return body.removeprefix("RUN ").replace("/opt/cache/tiktoken", str(cache_dir))
 
 
-def _bake_tiktoken(context: Path, tmp_path: Path, failing: str = "") -> tuple[int, list[str]]:
-    """Run the tiktoken RUN body with a stub `curl` and a portable `sha1sum`.
+def _bake_tiktoken(
+    context: Path, tmp_path: Path, failing: str = "", corrupted: str = ""
+) -> tuple[int, list[str]]:
+    """Run the tiktoken RUN body with a stub `curl` and portable checksum tools.
 
     The stub `curl` writes the URL it was given to the `-o` path and fails for the encoding
-    named in `failing`. Returns the exit code and the file names left in the cache dir.
+    named in `failing`, or writes a sign-in page for the one named in `corrupted`. Returns the
+    exit code and the file names left in the cache dir.
     """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -246,7 +257,15 @@ def _bake_tiktoken(context: Path, tmp_path: Path, failing: str = "") -> tuple[in
             'if [ -n "$FAIL_ENCODING" ]; then\n'
             '  case "$2" in *"$FAIL_ENCODING"*) exit 22;; esac\n'
             "fi\n"
+            'if [ -n "$CORRUPT_ENCODING" ]; then\n'
+            '  case "$2" in *"$CORRUPT_ENCODING"*) echo "<html>sign in</html>" > "$4"; exit 0;; esac\n'
+            "fi\n"
             'printf \'%s\' "$2" > "$4"\n'
+        ),
+        "sha256sum": (
+            "#!/bin/sh\n"
+            "python3 -c 'import hashlib, sys; want, path = sys.stdin.read().split(); "
+            'sys.exit(hashlib.sha256(open(path, "rb").read()).hexdigest() != want)\'\n'
         ),
         "sha1sum": (
             "#!/bin/sh\n"
@@ -259,7 +278,15 @@ def _bake_tiktoken(context: Path, tmp_path: Path, failing: str = "") -> tuple[in
         (bin_dir / name).chmod(0o755)
     cache_dir = tmp_path / "tiktoken"
     script = _tiktoken_bake_script((context / "Dockerfile").read_text(encoding="utf-8"), cache_dir)
-    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "FAIL_ENCODING": failing}
+    # The stub downloads the URL itself, so its hash stands in for the real file's.
+    for name, pinned in TIKTOKEN_HASHES.items():
+        url = f"https://openaipublic.blob.core.windows.net/encodings/{name}.tiktoken"
+        script = script.replace(pinned, hashlib.sha256(url.encode()).hexdigest())
+    env = {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "FAIL_ENCODING": failing,
+        "CORRUPT_ENCODING": corrupted,
+    }
 
     result = subprocess.run(
         ["bash", "-o", "pipefail", "-c", script], env=env, capture_output=True, check=False
@@ -291,6 +318,25 @@ def test_a_failed_encoding_download_fails_the_build(
     code, _ = _bake_tiktoken(context, tmp_path, failing)
 
     assert code != 0
+
+
+@pytest.mark.parametrize("corrupted", TIKTOKEN_ENCODINGS)
+def test_a_download_with_the_wrong_content_fails_the_build(
+    context: Path, tmp_path: Path, corrupted: str
+) -> None:
+    """A proxy page served with a 200 would only show at runtime, when tiktoken rejects it."""
+    code, _ = _bake_tiktoken(context, tmp_path, corrupted=corrupted)
+
+    assert code != 0
+
+
+@pytest.mark.parametrize(("name", "sha256"), TIKTOKEN_HASHES.items())
+def test_each_encoding_is_checked_against_the_hash_tiktoken_expects(
+    context: Path, name: str, sha256: str
+) -> None:
+    dockerfile = _instructions((context / "Dockerfile").read_text(encoding="utf-8"))
+
+    assert f"{name}:{sha256}" in dockerfile
 
 
 @pytest.mark.parametrize(
