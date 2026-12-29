@@ -91,6 +91,9 @@ fi
 if [ -f "$SCRIPT_DIR/custom.py" ]; then
     echo "Starting Custom Model environment with DRUM prediction server"
     echo
+    # `drum server` stops without these. DataRobot's own environments set them.
+    export CODE_DIR="${CODE_DIR:-$SCRIPT_DIR}"
+    export ADDRESS="${ADDRESS:-0.0.0.0:8080}"
     echo "Executing command: drum server $*"
     echo
     exec drum server "$@"

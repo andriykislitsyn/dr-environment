@@ -46,6 +46,7 @@ exit 0
 """,
     "drum": """#!/bin/sh
 echo "drum $*" >> "$RECORD"
+echo "drum CODE_DIR=${CODE_DIR-unset} ADDRESS=${ADDRESS-unset}" >> "$RECORD"
 exit 0
 """,
     # `-c` is the worker-count probe. Anything else is the MCP dispatch.
@@ -65,6 +66,7 @@ def _run(  # noqa: PLR0913 - one keyword per environment knob the entrypoint rea
     pythonpath: str = "",
     home: Path | None = None,
     unset_home: bool = False,
+    platform_env: dict[str, str] | None = None,
     expect_exit: int = 0,
     args: tuple[str, ...] = (),
 ) -> tuple[str, str]:
@@ -89,7 +91,7 @@ def _run(  # noqa: PLR0913 - one keyword per environment knob the entrypoint rea
 
     record = tmp_path / "record"
     env = os.environ.copy()
-    for name in ("UV_NO_CACHE", "UV_OFFLINE", "URL_PREFIX"):
+    for name in ("UV_NO_CACHE", "UV_OFFLINE", "URL_PREFIX", "CODE_DIR", "ADDRESS"):
         env.pop(name, None)
     env.update(
         {
@@ -103,6 +105,7 @@ def _run(  # noqa: PLR0913 - one keyword per environment knob the entrypoint rea
         env["UV_OFFLINE"] = "1"
     if url_prefix:
         env["URL_PREFIX"] = url_prefix
+    env.update(platform_env or {})
     env.pop("PYTHONPATH", None)
     if pythonpath:
         env["PYTHONPATH"] = pythonpath
@@ -173,6 +176,26 @@ def test_a_custom_py_starts_the_drum_server_with_the_platforms_arguments(tmp_pat
 
     assert "drum server --address 0.0.0.0:8080" in recorded
     assert "nat dragent serve" not in recorded
+
+
+def test_the_drum_server_gets_the_code_directory_and_the_port_datarobot_probes(
+    tmp_path: Path,
+) -> None:
+    """`drum server` stops without both, and DataRobot passes neither as an argument."""
+    _, recorded = _run(tmp_path, entry="custom", offline=True)
+
+    assert f"drum CODE_DIR={tmp_path / 'code'} ADDRESS=0.0.0.0:8080" in recorded
+
+
+def test_the_platforms_code_directory_and_address_reach_the_drum_server(tmp_path: Path) -> None:
+    _, recorded = _run(
+        tmp_path,
+        entry="custom",
+        offline=True,
+        platform_env={"CODE_DIR": "/mnt/model", "ADDRESS": "0.0.0.0:9000"},
+    )
+
+    assert "drum CODE_DIR=/mnt/model ADDRESS=0.0.0.0:9000" in recorded
 
 
 def test_a_workflow_yaml_wins_over_a_custom_py(tmp_path: Path) -> None:
